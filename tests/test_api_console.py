@@ -741,3 +741,26 @@ async def test_provision_tenant_rolls_back_if_audit_fails(rig, monkeypatch):
             sa.select(Tenant).where(Tenant.name == "fixture-provision-rollback")
         )
         assert tenant is None
+
+
+async def test_provision_validation_does_not_echo_request_secrets(rig):
+    platform = TenantContext(TENANT_A, "usr-api-p", (ROLE_PLATFORM_ADMIN,))
+    headers = bearer(platform)
+    for invalid in ("s3ntinel", "密" * 25):
+        resp = await rig.client.post(
+            "/api/admin/tenants/provision",
+            json={"name": "fixture", "username": "admin", "password": invalid},
+            headers=headers,
+        )
+        assert resp.status_code == 422
+        assert invalid not in resp.text
+        assert all(set(error) == {"loc", "type", "msg"} for error in resp.json()["detail"])
+    malformed = "malformed-secret-sentinel"
+    resp = await rig.client.post(
+        "/api/admin/tenants/provision",
+        content=f'{{"password":"{malformed}"',
+        headers={**headers, "Content-Type": "application/json"},
+    )
+    assert resp.status_code == 422
+    assert malformed not in resp.text
+    assert all(set(error) == {"loc", "type", "msg"} for error in resp.json()["detail"])

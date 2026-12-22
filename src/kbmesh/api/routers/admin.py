@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kbmesh.api.deps import get_ctx, get_db
 from kbmesh.api.schemas import TenantIn, TenantProvisionIn, UserIn
+from kbmesh.api.validation import CredentialSafeRoute
 from kbmesh.core.errors import NotFound, PermissionDenied
 from kbmesh.core.tenancy import (
     ALL_ROLES,
@@ -19,7 +20,7 @@ from kbmesh.core.tenancy import (
 from kbmesh.db.repositories import TenantAdminRepo, UserRepo, record_security_event
 from kbmesh.security.passwords import hash_password
 
-router = APIRouter(prefix="/api/admin", tags=["admin"])
+router = APIRouter(prefix="/api/admin", tags=["admin"], route_class=CredentialSafeRoute)
 
 
 async def _require_platform_admin(ctx: TenantContext, db: AsyncSession, target: str) -> None:
