@@ -672,3 +672,95 @@ async def test_user_admin_role_boundaries(rig):
         f"/api/admin/users/{user_id}", headers=bearer(platform)
     )
     assert deleted.status_code == 204
+
+
+async def test_provision_tenant_creates_first_admin_atomically(rig):
+    platform = TenantContext(TENANT_A, "usr-api-p", (ROLE_PLATFORM_ADMIN,))
+    body = {"name": "fixture-tenant", "username": "first-admin", "password": "fixture-only-password"}
+    denied = await rig.client.post(
+        "/api/admin/tenants/provision", json=body, headers=bearer(CTX_INDEX)
+    )
+    assert denied.status_code == 403
+    extra_field = await rig.client.post(
+        "/api/admin/tenants/provision",
+        json={**body, "role": ROLE_PLATFORM_ADMIN},
+        headers=bearer(platform),
+    )
+    assert extra_field.status_code == 422
+    resp = await rig.client.post(
+        "/api/admin/tenants/provision", json=body, headers=bearer(platform)
+    )
+    assert resp.status_code == 201, resp.text
+    result = resp.json()
+    tenant_id = result["tenant"]["id"]
+    try:
+        assert result["user"]["role"] == ROLE_TENANT_ADMIN
+        assert "password" not in result["user"] and "password_hash" not in result["user"]
+        async with rig.factory() as session:
+            row = (
+                await session.execute(sa.select(AppUser).where(AppUser.tenant_id == tenant_id))
+            ).scalars().one()
+            assert row.id == result["user"]["id"]
+            assert row.password_hash != body["password"]
+            event = (
+                await session.execute(
+                    sa.select(SecurityEvent).where(
+                        SecurityEvent.tenant_id == TENANT_A,
+                        SecurityEvent.event == "tenant_provisioned",
+                        SecurityEvent.target == f"tenant:{tenant_id}",
+                    )
+                )
+            ).scalars().one()
+            assert event.detail == {"admin_user_id": row.id}
+        login = await rig.client.post(
+            "/api/auth/login",
+            json={"tenant_id": tenant_id, "username": body["username"], "password": body["password"]},
+        )
+        assert login.status_code == 200 and login.json()["role"] == ROLE_TENANT_ADMIN
+    finally:
+        async with rig.factory() as session, session.begin():
+            await session.execute(sa.delete(AppUser).where(AppUser.tenant_id == tenant_id))
+            await session.execute(sa.delete(Tenant).where(Tenant.id == tenant_id))
+
+
+async def test_provision_tenant_rolls_back_if_audit_fails(rig, monkeypatch):
+    from kbmesh.db import repositories
+
+    async def reject_audit(*args, **kwargs):
+        raise RuntimeError("fixture audit failure")
+
+    platform = TenantContext(TENANT_A, "usr-api-p", (ROLE_PLATFORM_ADMIN,))
+    monkeypatch.setattr(repositories, "record_security_event", reject_audit)
+    with pytest.raises(RuntimeError, match="fixture audit failure"):
+        async with rig.factory() as session, session.begin():
+            await repositories.TenantAdminRepo(platform, session).provision_tenant(
+                "fixture-provision-rollback", "first-admin", "fixture-hash"
+            )
+    async with rig.factory() as session:
+        tenant = await session.scalar(
+            sa.select(Tenant).where(Tenant.name == "fixture-provision-rollback")
+        )
+        assert tenant is None
+
+
+async def test_provision_validation_does_not_echo_request_secrets(rig):
+    platform = TenantContext(TENANT_A, "usr-api-p", (ROLE_PLATFORM_ADMIN,))
+    headers = bearer(platform)
+    for invalid in ("s3ntinel", "密" * 25):
+        resp = await rig.client.post(
+            "/api/admin/tenants/provision",
+            json={"name": "fixture", "username": "admin", "password": invalid},
+            headers=headers,
+        )
+        assert resp.status_code == 422
+        assert invalid not in resp.text
+        assert all(set(error) == {"loc", "type", "msg"} for error in resp.json()["detail"])
+    malformed = "malformed-secret-sentinel"
+    resp = await rig.client.post(
+        "/api/admin/tenants/provision",
+        content=f'{{"password":"{malformed}"',
+        headers={**headers, "Content-Type": "application/json"},
+    )
+    assert resp.status_code == 422
+    assert malformed not in resp.text
+    assert all(set(error) == {"loc", "type", "msg"} for error in resp.json()["detail"])

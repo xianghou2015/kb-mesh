@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kbmesh.core.errors import IllegalTransition, PermissionDenied
-from kbmesh.core.tenancy import ROLE_PLATFORM_ADMIN, TenantContext
+from kbmesh.core.tenancy import ROLE_PLATFORM_ADMIN, ROLE_TENANT_ADMIN, TenantContext
 from kbmesh.db.models import (
     FINAL_STATUSES,
     STAGE_ORDER,
@@ -836,6 +836,32 @@ class TenantAdminRepo(_Scoped):
         self.session.add(row)
         await self.session.flush()
         return row
+
+    async def provision_tenant(
+        self, name: str, username: str, password_hash: str
+    ) -> tuple[Tenant, AppUser]:
+        """Create tenant and its first tenant administrator in the caller's transaction."""
+        await self.require_platform_admin("tenant:provision")
+        tenant = Tenant(name=name)
+        self.session.add(tenant)
+        await self.session.flush()
+        user = AppUser(
+            tenant_id=tenant.id,
+            username=username,
+            password_hash=password_hash,
+            role=ROLE_TENANT_ADMIN,
+        )
+        self.session.add(user)
+        await self.session.flush()
+        await record_security_event(
+            self.session,
+            actor=self.ctx,
+            event="tenant_provisioned",
+            target=f"tenant:{tenant.id}",
+            path="/api/admin/tenants/provision",
+            detail={"admin_user_id": user.id},
+        )
+        return tenant, user
 
     async def delete_tenant(self, target_id: str) -> None:
         await self.require_platform_admin(f"tenant:{target_id}")

@@ -1,13 +1,15 @@
 """租户与用户管理(FR-506)。租户 CRUD 限 platform_admin;用户 CRUD 限 tenant_admin+。"""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kbmesh.api.deps import get_ctx, get_db
-from kbmesh.api.schemas import TenantIn, UserIn
+from kbmesh.api.schemas import TenantIn, TenantProvisionIn, UserIn
+from kbmesh.api.validation import CredentialSafeRoute
 from kbmesh.core.errors import NotFound, PermissionDenied
 from kbmesh.core.tenancy import (
     ALL_ROLES,
@@ -18,7 +20,7 @@ from kbmesh.core.tenancy import (
 from kbmesh.db.repositories import TenantAdminRepo, UserRepo, record_security_event
 from kbmesh.security.passwords import hash_password
 
-router = APIRouter(prefix="/api/admin", tags=["admin"])
+router = APIRouter(prefix="/api/admin", tags=["admin"], route_class=CredentialSafeRoute)
 
 
 async def _require_platform_admin(ctx: TenantContext, db: AsyncSession, target: str) -> None:
@@ -64,6 +66,20 @@ async def create_tenant(
     await _require_platform_admin(ctx, db, "tenant:create")
     row = await TenantAdminRepo(ctx, db).create_tenant(body.name)
     return _tenant_payload(row)
+
+
+@router.post("/tenants/provision", status_code=201)
+async def provision_tenant(
+    body: TenantProvisionIn,
+    ctx: TenantContext = Depends(get_ctx),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    await _require_platform_admin(ctx, db, "tenant:provision")
+    hashed = await asyncio.to_thread(hash_password, body.password.get_secret_value())
+    tenant, admin = await TenantAdminRepo(ctx, db).provision_tenant(
+        body.name, body.username, hashed
+    )
+    return {"tenant": _tenant_payload(tenant), "user": _user_payload(admin)}
 
 
 @router.get("/tenants")

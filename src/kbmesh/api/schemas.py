@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
 class LoginIn(BaseModel):
@@ -72,6 +72,30 @@ class KBIn(BaseModel):
 
 class TenantIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+
+
+class TenantProvisionIn(BaseModel):
+    """Platform-only new tenant and first administrator; no role or tenant ID from the caller."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    username: str = Field(min_length=1, max_length=120)
+    password: SecretStr = Field(min_length=12, max_length=72)
+
+    @field_validator("name", "username")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value.strip()
+
+    @field_validator("password")
+    @classmethod
+    def bcrypt_byte_limit(cls, value: SecretStr) -> SecretStr:
+        plain = value.get_secret_value()
+        if not plain.strip() or len(plain.encode("utf-8")) > 72:
+            raise ValueError("password must not be blank or exceed 72 UTF-8 bytes")
+        return value
 
 
 class UserIn(BaseModel):
