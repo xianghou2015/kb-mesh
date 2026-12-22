@@ -23,7 +23,11 @@ from kbmesh.db.repositories import record_security_event
 from kbmesh.security.tokens import TokenError, context_from_token
 
 #: 不带租户身份的入口路径(健康检查与登录)。上线门禁:新增公开路径必须在这里登记。
-PUBLIC_PATHS: frozenset[str] = frozenset({"/healthz", "/readyz", "/api/auth/login", "/api/auth/token"})
+PUBLIC_PATHS: frozenset[str] = frozenset({
+    "/healthz", "/readyz", "/api/auth/login", "/api/auth/token",
+    # Public browser shell only; all knowledge/data APIs still require a signed token.
+    "/workspace", "/workspace.js", "/workspace.css",
+})
 
 BEARER_PREFIX = "Bearer "
 

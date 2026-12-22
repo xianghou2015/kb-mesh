@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kb-mesh · 知识库工作台</title>
+  <link rel="stylesheet" href="/workspace.css">
+  <script defer src="/workspace.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="bar"><div class="brand">kb-mesh<span>知识库工作台</span></div>
+    <div class="account"><span id="identity"></span><button id="logout" hidden>退出</button></div>
+  </header>
+  <main id="main">
+    <p id="notice" role="status" aria-live="polite"></p>
+    <section id="loginPanel" class="login panel">
+      <div class="eyebrow">EVIDENCE-FIRST RAG</div>
+      <h1>登录您的知识空间</h1>
+      <p>使用管理员分配的租户 ID、账号和密码。数据隔离由服务端的签名令牌与租户上下文确定。</p>
+      <form id="loginForm">
+        <label for="tenant">租户 ID</label><input id="tenant" required maxlength="64" autocomplete="organization">
+        <label for="username">账号</label><input id="username" required maxlength="120" autocomplete="username">
+        <label for="password">密码</label><input id="password" type="password" required maxlength="200" autocomplete="current-password">
+        <button type="submit" class="primary">登录</button>
+      </form>
+      <p class="muted">首次使用请联系部署管理员创建租户与账号。刷新页面会清除登录状态；请勿在共享电脑上保留敏感内容。</p>
+    </section>
+    <section id="workPanel" hidden>
+      <div class="layout">
+        <aside class="panel sidebar">
+          <p class="eyebrow">KNOWLEDGE SPACES</p><h1>知识库</h1>
+          <div id="kbList" aria-label="知识库列表"></div>
+          <button id="refreshKbs">刷新知识库</button>
+          <form id="createKb" hidden>
+            <label for="kbName">新知识库名称</label><input id="kbName" required maxlength="200" placeholder="例如：产品资料">
+            <button type="submit" class="primary">创建知识库</button>
+          </form>
+        </aside>
+        <div class="content">
+          <section class="panel" aria-labelledby="selectedName">
+            <p class="eyebrow">DOCUMENT MANAGEMENT</p><h2 id="selectedName">请选择知识库</h2>
+            <p id="kbHint" class="muted">先从左侧选择一个知识库。</p>
+            <div id="docPanel" hidden>
+              <div class="actions"><button id="refreshDocs">刷新文档状态</button></div>
+              <form id="uploadForm" hidden>
+                <label for="documentFile">添加文档</label><input id="documentFile" type="file" required accept=".pdf,.docx,.md,.markdown,.txt,.xlsx">
+                <button type="submit" class="primary">上传并索引</button>
+                <p class="muted">以服务器实际大小与类型限制为准。上传完成后，索引由后台任务异步执行；可刷新查看状态。</p>
+              </form>
+              <div class="table-wrap"><table><thead><tr><th>文档</th><th>索引状态</th><th>版本</th><th>操作</th></tr></thead><tbody id="docRows"></tbody></table></div>
+              <section id="docDetail" class="detail" hidden aria-live="polite"><h3>文档详情</h3><p id="docMeta"></p></section>
+            </div>
+          </section>
+          <section id="askPanel" class="panel" hidden aria-labelledby="askTitle">
+            <p class="eyebrow">EVIDENCE-BASED ANSWER</p><h2 id="askTitle">知识库问答</h2>
+            <form id="askForm">
+              <label for="question">问题</label><textarea id="question" required maxlength="2000" rows="3" placeholder="根据当前知识库中的资料提问"></textarea>
+              <button type="submit" class="primary">提问</button>
+            </form>
+            <p id="askStatus" aria-live="polite"></p>
+            <p id="askWarning" class="detail" role="status" aria-live="polite" hidden></p>
+            <form id="confirmForm" class="detail" hidden>
+              <h3>确认检索问题</h3><p>选择一次改写，或输入自己的改写。确认后才继续检索。</p>
+              <label for="rewriteChoice">候选问题</label><select id="rewriteChoice"></select>
+              <label for="rewriteEdited">可选：编辑检索问题</label><input id="rewriteEdited" maxlength="512">
+              <button type="submit" class="primary">确认并继续</button>
+            </form>
+            <div id="answer" class="answer" aria-live="polite"></div>
+            <h3 id="citationsTitle" hidden>来源引用</h3><ol id="citations"></ol>
+            <p class="muted">结果由实际服务生成；证据不足时会显示拒答。引用展示文档、章节、页码及切片标识，原文预览尚未实现。</p>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>kb-mesh · 多租户知识库中台</footer>
+</body>
+</html>

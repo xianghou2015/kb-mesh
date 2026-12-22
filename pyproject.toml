@@ -67,6 +67,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "kbmesh.db.migrations" = ["script.py.mako"]
+"kbmesh.api" = ["workspace/*.html", "workspace/*.js", "workspace/*.css"]
 
 [[tool.uv.index]]
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
