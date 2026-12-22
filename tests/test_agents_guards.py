@@ -284,6 +284,11 @@ def test_a_legal_index_pointing_outside_the_evidence_set_is_still_stripped() -> 
     assert out.verdict == "warn" and out.stripped == [1] and out.text == "甲乙[2]"
 
 
+def test_empty_explicit_evidence_never_accepts_stale_citation_mapping() -> None:
+    out = guards.check_citations("答案[1]。", _CITES, evidence_ids=[])
+    assert out.verdict == "refuse" and out.stripped == [1] and out.cited_ids == []
+
+
 def test_empty_citation_table_refuses_anything_with_numbers() -> None:
     out = guards.check_citations("答案[1]。", {})
     assert out.verdict == "refuse" and out.stripped == [1]

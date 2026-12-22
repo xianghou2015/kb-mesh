@@ -347,7 +347,7 @@ def check_citations(
             numbers_total += 1
             num = int(digits_)
             chunk_id = known.get(digits_)
-            if chunk_id is None or (evidence and chunk_id not in evidence):
+            if chunk_id is None or chunk_id not in evidence:
                 stripped.append(num)
                 continue
             numbers_valid += 1
