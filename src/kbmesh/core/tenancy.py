@@ -40,6 +40,17 @@ class TenantContext:
     def can_write_kb(self) -> bool:
         return self.has_role(ROLE_PLATFORM_ADMIN, ROLE_TENANT_ADMIN, ROLE_INDEXER)
 
+    def can_manage_users(self) -> bool:
+        return self.has_role(ROLE_PLATFORM_ADMIN, ROLE_TENANT_ADMIN)
+
+    def can_manage_user_role(self, role: str) -> bool:
+        """User administration is not a knowledge-base write capability."""
+        if role not in ALL_ROLES:
+            return False
+        if self.has_role(ROLE_PLATFORM_ADMIN):
+            return True
+        return self.has_role(ROLE_TENANT_ADMIN) and role != ROLE_PLATFORM_ADMIN
+
     def allows_kb(self, kb_id: str) -> bool:
         return not self.kb_scope or kb_id in self.kb_scope
 

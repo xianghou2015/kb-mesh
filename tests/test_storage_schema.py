@@ -214,3 +214,30 @@ def test_cross_tenant_walk_returns_nothing(neo4j_driver) -> None:
                 ts=[CTX_A.tenant_id, CTX_B.tenant_id],
             ).single()["c"]
             assert left == 0
+
+
+def test_mention_bridge_requires_tenant_and_kb_scope(neo4j_driver) -> None:
+    from uuid import uuid4
+
+    tenant = f"tnt-bridge-{uuid4().hex}"
+    ctx = TenantContext(tenant, "u", kb_scope=frozenset({"kb-a"}))
+    n4.ensure_schema(neo4j_driver)
+    try:
+        with n4.session(neo4j_driver) as s:
+            s.run(
+                """
+                CREATE (e:Entity {tenant_id: $t, entity_key: 'entity', kb_id: 'kb-a'})
+                CREATE (ok:ChunkRef {tenant_id: $t, chunk_id: 'ok', kb_id: 'kb-a'})
+                CREATE (missing:ChunkRef {tenant_id: $t, chunk_id: 'missing', kb_id: 'kb-a'})
+                CREATE (wrong:ChunkRef {tenant_id: $t, chunk_id: 'wrong', kb_id: 'kb-a'})
+                CREATE (e)-[:REL {rtype: 'MENTIONED_IN', tenant_id: $t, kb_id: 'kb-a'}]->(ok)
+                CREATE (e)-[:REL {rtype: 'MENTIONED_IN', kb_id: 'kb-a'}]->(missing)
+                CREATE (e)-[:REL {rtype: 'MENTIONED_IN', tenant_id: $t, kb_id: 'kb-b'}]->(wrong)
+                """,
+                t=tenant,
+            ).consume()
+        rows = n4.mentioned_chunks(neo4j_driver, ctx, ["entity"])
+        assert {row["chunk_id"] for row in rows} == {"ok"}
+    finally:
+        with n4.session(neo4j_driver) as s:
+            s.run("MATCH (n {tenant_id: $t}) DETACH DELETE n", t=tenant).consume()

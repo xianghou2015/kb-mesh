@@ -332,7 +332,8 @@ RETURN p LIMIT $limit
 _MENTIONED_CHUNKS = """
 UNWIND $keys AS key
 MATCH (e:Entity {tenant_id: $tenant, entity_key: key})-[m:REL {rtype: 'MENTIONED_IN'}]->(c:ChunkRef)
-WHERE c.tenant_id = $tenant AND ($kbs = [] OR c.kb_id IN $kbs)
+WHERE c.tenant_id = $tenant AND m.tenant_id = $tenant
+  AND ($kbs = [] OR (c.kb_id IN $kbs AND m.kb_id IN $kbs))
 RETURN c.chunk_id AS chunk_id, e.entity_key AS entity_key
 LIMIT $limit
 """
