@@ -87,10 +87,30 @@ function resumeBody(choice, edited, kb) {
   return { choice: Number(choice), edited: edited.trim(), kb_id: kb };
 }
 
+function safeDegradedReasons(reasons) {
+  if (!Array.isArray(reasons)) return [];
+  const labels = [
+    ["改写候选降级", "问题改写能力暂不可用"],
+    ["定向重试改写降级", "定向重试能力暂不可用"],
+    ["相关性判定不可用", "证据相关性判定暂不可用"],
+    ["dense 路降级", "语义向量检索暂不可用"],
+    ["heading 路降级", "标题检索暂不可用"],
+    ["body 路降级", "正文检索暂不可用"],
+    ["graph 路降级", "图谱检索暂不可用"],
+    ["图谱路降级", "图谱检索暂不可用"],
+    ["精排降级", "融合精排暂不可用"],
+    ["精排跳过", "融合精排暂不可用"]
+  ];
+  return [...new Set(reasons.map(reason => {
+    const match = typeof reason === "string" && labels.find(([prefix]) => reason.startsWith(prefix));
+    return match ? match[1] : "部分问答能力暂不可用";
+  }))];
+}
+
 function startUI() {
   const $ = id => document.getElementById(id);
   const state = { token:"", role:"", generation:0, selected:null, kbs:[], pending:null,
-    stream:null, timer:null, docsVersion:0, asking:false };
+    stream:null, timer:null, docsVersion:0, asking:false, warnings:new Set() };
   const notice = text => { $("notice").textContent = text; };
   const isWriter = () => ["tenant_admin","platform_admin"].includes(state.role);
   const alive = generation => state.generation === generation && Boolean(state.token);
@@ -104,12 +124,19 @@ function startUI() {
     button.addEventListener("click", callback); return button;
   };
   const stopPoll = () => { clearTimeout(state.timer); state.timer = null; };
+  function showDegraded(reasons) {
+    safeDegradedReasons(reasons).forEach(reason=>state.warnings.add(reason));
+    const warning=$("askWarning");
+    warning.hidden=!state.warnings.size;
+    warning.textContent=state.warnings.size ? "当前结果可能不完整："+[...state.warnings].join("；")+"。请谨慎使用并核实引用。" : "";
+  }
   function clearAsk() {
     if (state.stream) state.stream.abort();
     state.stream=null; state.pending=null; state.asking=false;
     $("confirmForm").hidden=true; $("rewriteChoice").replaceChildren();
     $("rewriteEdited").value=""; $("question").value="";
     $("askStatus").textContent=""; $("answer").textContent="";
+    state.warnings.clear();showDegraded([]);
     $("citations").replaceChildren(); $("citationsTitle").hidden=true;
     $("askForm").querySelector("button").disabled=false;
     $("confirmForm").querySelector("button").disabled=false;
@@ -236,6 +263,7 @@ function startUI() {
     $("askForm").querySelector("button").disabled=true;
     $("confirmForm").querySelector("button").disabled=true;
     $("confirmForm").hidden=true;
+    if(!resume){state.warnings.clear();showDegraded([]);}
     $("askStatus").textContent=resume?"继续检索…":"正在提交问题…";
     $("answer").textContent="";renderSources([]);
     let terminal=false;
@@ -247,6 +275,7 @@ function startUI() {
         switch(event){
           case "route": $("askStatus").textContent="已完成意图判断…";break;
           case "rewrite_candidates": $("askStatus").textContent="正在准备人工确认…";break;
+          case "degraded": showDegraded(data.degraded);break;
           case "retrieval_done": $("askStatus").textContent="检索完成，正在处理答案…";break;
           case "await_confirm": {
             terminal=true;state.pending={thread,kb};
@@ -262,6 +291,7 @@ function startUI() {
           case "citations": renderSources(Array.isArray(data.citations)?data.citations:[]);break;
           case "done": {
             terminal=true;state.pending=null;
+            showDegraded(data.degraded);
             const status=data.final_status || data.kind;
             if(status==="refused") {
               $("answer").textContent="证据不足，无法根据当前资料回答。";
@@ -357,5 +387,5 @@ function startUI() {
 }
 
 if(typeof module!=="undefined" && module.exports) {
-  module.exports={routes,request,parseFrame,readEvents,resumeBody};
+  module.exports={routes,request,parseFrame,readEvents,resumeBody,safeDegradedReasons};
 } else { startUI(); }
