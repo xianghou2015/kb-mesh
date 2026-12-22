@@ -11,7 +11,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from conftest import database_url, purge_tenant_data
+from conftest import database_url, purge_tenant_data, seed_token_principals
 from kbmesh.agents.nodes import GraphDeps
 from kbmesh.api.app import create_app
 from kbmesh.core.config import clear_settings_cache
@@ -58,6 +58,10 @@ async def rig(engine, monkeypatch: pytest.MonkeyPatch):
     async with factory() as session, session.begin():
         session.add(Tenant(id=TENANT_A, name="api-a"))
         session.add(Tenant(id=TENANT_B, name="api-b"))
+        await seed_token_principals(
+            session, CTX_INDEX, CTX_READ, CTX_B,
+            TenantContext(TENANT_A, "usr-api-p", (ROLE_PLATFORM_ADMIN,)),
+        )
     deps = GraphDeps(factory=factory, trace=None)
     app = create_app(deps=deps, saver=None)
     try:
@@ -764,3 +768,35 @@ async def test_provision_validation_does_not_echo_request_secrets(rig):
     assert resp.status_code == 422
     assert malformed not in resp.text
     assert all(set(error) == {"loc", "type", "msg"} for error in resp.json()["detail"])
+
+
+async def test_disabled_tenant_login_fails_and_existing_token_is_rejected(rig):
+    async with rig.factory() as session, session.begin():
+        session.add(
+            AppUser(
+                tenant_id=TENANT_A,
+                username="alice",
+                password_hash=hash_password("test-only-password"),
+                role=ROLE_READER,
+            )
+        )
+    payload = {"tenant_id": TENANT_A, "username": "alice", "password": "test-only-password"}
+    auth = await rig.client.post("/api/auth/login", json=payload)
+    assert auth.status_code == 200
+    token = {"Authorization": f"Bearer {auth.json()['access_token']}"}
+    assert (await rig.client.get("/api/threads", headers=token)).status_code == 200
+    async with rig.factory() as session, session.begin():
+        await session.execute(sa.update(Tenant).where(Tenant.id == TENANT_A).values(status="disabled"))
+    assert (await rig.client.post("/api/auth/login", json=payload)).status_code == 401
+    assert (await rig.client.get("/api/threads", headers=token)).status_code == 401
+
+
+async def test_auth_validation_does_not_echo_credentials(rig):
+    secret = "sentinel-sensitive-fixture" * 10
+    for endpoint in ("/api/auth/login", "/api/auth/token"):
+        response = await rig.client.post(
+            endpoint, json={"tenant_id": TENANT_A, "username": "alice", "password": secret}
+        )
+        assert response.status_code == 422
+        assert secret not in response.text
+        assert all(set(e) == {"loc", "type", "msg"} for e in response.json()["detail"])

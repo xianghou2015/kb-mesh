@@ -36,3 +36,13 @@ class RolePolicyTest(unittest.TestCase):
             ctx = TenantContext("a", "u", (role,))
             self.assertFalse(ctx.can_manage_users())
             self.assertFalse(any(ctx.can_manage_user_role(target) for target in ALL_ROLES))
+
+
+    def test_current_principal_must_match_single_current_role_and_active_tenant(self) -> None:
+        ctx = TenantContext("a", "u", (ROLE_TENANT_ADMIN,))
+        self.assertTrue(ctx.matches_current_principal(ROLE_TENANT_ADMIN, "active"))
+        self.assertFalse(ctx.matches_current_principal(ROLE_READER, "active"))
+        self.assertFalse(ctx.matches_current_principal(ROLE_TENANT_ADMIN, "disabled"))
+        self.assertFalse(ctx.matches_current_principal(ROLE_INDEXER, "active"))
+        multi = TenantContext("a", "u", (ROLE_READER, ROLE_PLATFORM_ADMIN))
+        self.assertFalse(multi.matches_current_principal(ROLE_READER, "active"))

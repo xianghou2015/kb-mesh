@@ -12,7 +12,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from conftest import database_url, purge_tenant_data
+from conftest import database_url, purge_tenant_data, seed_token_principals
 from kbmesh.agents.nodes import GraphDeps
 from kbmesh.api.app import create_app
 from kbmesh.core.config import clear_settings_cache
@@ -58,7 +58,10 @@ async def rig(engine, monkeypatch: pytest.MonkeyPatch):
         session.add(Tenant(id=TENANT_B, name="api-b"))
         # tenant 必须先落库:kb 的 FK 指向它,而两个 ORM 对象之间没有 relationship 可让
         # unit of work 推导顺序。
-        await session.flush()
+        await seed_token_principals(
+            session, CTX_INDEX, CTX_READ, CTX_B,
+            TenantContext(TENANT_A, "usr-api-s", (ROLE_TENANT_ADMIN,)),
+        )
         session.add(
             KnowledgeBase(
                 tenant_id=TENANT_A, id=KB_A, name="api-kb", embedding_model="fake-embed"

@@ -16,14 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kbmesh.api.deps import get_db
 from kbmesh.api.schemas import LoginIn
+from kbmesh.api.validation import CredentialSafeRoute
 from kbmesh.core.config import get_settings
-from kbmesh.core.tenancy import TenantContext
-from kbmesh.db.models import AppUser, SecurityEvent
+from kbmesh.core.tenancy import ALL_ROLES, TenantContext
+from kbmesh.db.models import AppUser, SecurityEvent, Tenant
 from kbmesh.db.repositories import record_security_event
 from kbmesh.security.passwords import hash_password, verify_password
 from kbmesh.security.tokens import issue_access_token
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(prefix="/api/auth", tags=["auth"], route_class=CredentialSafeRoute)
 
 #: 用户不存在时也要跑一次 bcrypt:否则「查无此人」会明显快于「密码错」,时序就是枚举入口。
 _DUMMY_HASH = hash_password("kbmesh-login-timing-dummy")
@@ -166,8 +167,13 @@ async def _login(body: LoginIn, db: AsyncSession, *, client_ip: str) -> dict[str
         )
     row = (
         await db.execute(
-            select(AppUser).where(
-                AppUser.tenant_id == body.tenant_id, AppUser.username == body.username
+            select(AppUser)
+            .join(Tenant, Tenant.id == AppUser.tenant_id)
+            .where(
+                AppUser.tenant_id == body.tenant_id,
+                AppUser.username == body.username,
+                Tenant.status == "active",
+                AppUser.role.in_(ALL_ROLES),
             )
         )
     ).scalar_one_or_none()

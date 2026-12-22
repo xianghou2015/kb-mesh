@@ -12,7 +12,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from conftest import database_url, purge_tenant_data
+from conftest import database_url, purge_tenant_data, seed_token_principals
 from kbmesh.agents import nodes as nodes_mod
 from kbmesh.agents.nodes import GraphDeps
 from kbmesh.agents.runtime import SaverHandle
@@ -186,6 +186,10 @@ async def rig(monkeypatch: pytest.MonkeyPatch):
     async with factory() as session, session.begin():
         for tenant_id in (TENANT_A, TENANT_B):
             session.add(Tenant(id=tenant_id, name=f"{tenant_id}-名字"))
+        await seed_token_principals(
+            session, CTX_A, CTX_B, CTX_ADMIN,
+            TenantContext(TENANT_A, "usr-api-s", (ROLE_READER,)),
+        )
     gateway = FakeGateway()
     stub = StubRetrieve()
     monkeypatch.setattr(nodes_mod, "retrieve", stub)
