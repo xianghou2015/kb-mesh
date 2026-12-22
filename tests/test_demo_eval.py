@@ -31,6 +31,17 @@ class OfflineDemoTest(unittest.TestCase):
         self.assertEqual(report["candidate"]["unsupported"]["citation_verdict"], "refuse")
         self.assertEqual(report["candidate"]["unsupported"]["refuse_correctness"], 1.0)
 
+    def test_demo_accounts_require_explicit_development_confirmation(self) -> None:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT.with_name("seed_demo.py"))],
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--confirm-development", result.stderr)
+
     def test_injected_regression_blocks_release(self) -> None:
         code, report = self.run_demo("--regression")
         self.assertEqual(code, 1)

@@ -1,22 +1,25 @@
 """种子数据:创建一个演示租户 + 管理员 + 读者,供前端联调。
 
-用法: .venv/bin/python scripts/seed_demo.py
+用法: .venv/bin/python scripts/seed_demo.py --confirm-development
 幂等:已存在同名租户/用户时跳过。
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
-
-from sqlalchemy import text
-
-from kbmesh.core.config import get_settings
-from kbmesh.db.base import get_session_factory
-from kbmesh.db.models import AppUser, Tenant
-from kbmesh.security.passwords import hash_password
 
 
 async def main() -> None:
-    get_settings()
+    from kbmesh.core.config import get_settings
+
+    if get_settings().env != "dev":
+        raise SystemExit("演示账号禁止写入生产环境(KBMESH_ENV=prod)")
+    from sqlalchemy import text
+
+    from kbmesh.db.base import get_session_factory
+    from kbmesh.db.models import AppUser, Tenant
+    from kbmesh.security.passwords import hash_password
+
     async with get_session_factory()() as session, session.begin():
         existing = await session.scalar(
             text("SELECT id FROM platform.kb_tenant WHERE name = :n"), {"n": "demo"}
@@ -53,4 +56,13 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--confirm-development",
+        action="store_true",
+        help="确认仅连接独立、可丢弃的开发数据库；禁止向共享或生产数据库写入演示账号",
+    )
+    args = parser.parse_args()
+    if not args.confirm_development:
+        parser.error("需要 --confirm-development；演示账号仅用于独立开发数据库")
     asyncio.run(main())
