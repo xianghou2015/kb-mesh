@@ -20,4 +20,4 @@ td button{margin:0 6px 4px 0}.detail{padding:14px;border-left:3px solid var(--ac
 .answer{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px}.answer:not(:empty){padding:16px 12px;background:#f5f8f6;border:1px solid var(--border);margin:14px 0;border-radius:6px}
 #citations li{padding:8px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
 footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
-@media(max-width:720px){.layout{grid-template-columns:1fr}.brand span{display:block;margin:0}.login{margin:15px auto}.account{font-size:12px}}
+@media(max-width:720px){.layout{grid-template-columns:minmax(0,1fr)}.brand span{display:block;margin:0}.login{margin:15px auto}.account{font-size:12px}}
