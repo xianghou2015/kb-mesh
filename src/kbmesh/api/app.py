@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text as sa_text
 
 from kbmesh.agents.nodes import GraphDeps
@@ -68,6 +69,32 @@ def create_app(*, deps: GraphDeps | None = None, saver: SaverHandle | None = Non
     app.include_router(feedback.router)
     app.include_router(evals.router)
     app.include_router(traces.router)
+
+    workspace_dir = Path(__file__).with_name("workspace")
+    workspace_headers = {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        ),
+    }
+
+    @app.get("/workspace", include_in_schema=False)
+    async def workspace() -> FileResponse:
+        return FileResponse(workspace_dir / "index.html", media_type="text/html", headers=workspace_headers)
+
+    @app.get("/workspace.js", include_in_schema=False)
+    async def workspace_js() -> FileResponse:
+        return FileResponse(
+            workspace_dir / "app.js", media_type="application/javascript", headers=workspace_headers
+        )
+
+    @app.get("/workspace.css", include_in_schema=False)
+    async def workspace_css() -> FileResponse:
+        return FileResponse(workspace_dir / "styles.css", media_type="text/css", headers=workspace_headers)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
