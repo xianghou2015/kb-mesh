@@ -51,6 +51,10 @@ class TenantContext:
             return True
         return self.has_role(ROLE_TENANT_ADMIN) and role != ROLE_PLATFORM_ADMIN
 
+    def matches_current_principal(self, role: str, tenant_status: str) -> bool:
+        """Interactive accounts have one current DB role; a stale claim must not authorize."""
+        return tenant_status == "active" and role in ALL_ROLES and self.roles == (role,)
+
     def allows_kb(self, kb_id: str) -> bool:
         return not self.kb_scope or kb_id in self.kb_scope
 

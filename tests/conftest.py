@@ -14,8 +14,9 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from kbmesh.core.config import get_settings
+from kbmesh.core.tenancy import TenantContext
 from kbmesh.db.base import make_engine
-from kbmesh.db.models import Chunk, Document, EvalCase, EvalSet, KnowledgeBase, Tenant
+from kbmesh.db.models import AppUser, Chunk, Document, EvalCase, EvalSet, KnowledgeBase, Tenant
 
 
 def database_url() -> str:
@@ -154,3 +155,20 @@ async def make_eval_set(session: AsyncSession, tenant_id: str, *, cases: int = 2
     session.add(row)
     await session.flush()
     return row
+
+
+async def seed_token_principals(session: AsyncSession, *contexts: TenantContext) -> None:
+    """Seed real principal rows for HTTP tests; tokens alone must not authorize."""
+    await session.flush()  # tenant FKs must exist first
+    for ctx in contexts:
+        assert len(ctx.roles) == 1
+        session.add(
+            AppUser(
+                id=ctx.user_id,
+                tenant_id=ctx.tenant_id,
+                username=ctx.user_id,
+                role=ctx.roles[0],
+                password_hash="fixture-unused",
+            )
+        )
+    await session.flush()

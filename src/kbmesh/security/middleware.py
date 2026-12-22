@@ -14,11 +14,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from fastapi import HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
 from kbmesh.core.tenancy import TenantContext, use_context
 from kbmesh.db.base import get_session_factory
+from kbmesh.db.models import AppUser, Tenant
 from kbmesh.db.repositories import record_security_event
 from kbmesh.security.tokens import TokenError, context_from_token
 
@@ -45,17 +48,41 @@ async def authenticate(authorization: str | None, *, path: str = "") -> TenantCo
         raise HTTPException(status_code=401, detail="bearer token required")
 
     try:
-        return context_from_token(authorization.removeprefix(BEARER_PREFIX).strip())
+        ctx = context_from_token(authorization.removeprefix(BEARER_PREFIX).strip())
     except TokenError as exc:
         await _audit(None, "bad_token", path, reason=str(exc))
         raise HTTPException(status_code=401, detail="invalid token") from exc
 
+    # Claims establish the identity, but current account/tenant status is authoritative.
+    # Fail closed when the principal cannot be verified; do not enter any tenant route.
+    try:
+        factory = get_session_factory()
+        async with factory() as session:
+            principal = (
+                await session.execute(
+                    select(AppUser.role, Tenant.status)
+                    .select_from(AppUser)
+                    .join(Tenant, Tenant.id == AppUser.tenant_id)
+                    .where(AppUser.id == ctx.user_id, AppUser.tenant_id == ctx.tenant_id)
+                )
+            ).one_or_none()
+    except (SQLAlchemyError, OSError) as exc:
+        raise HTTPException(status_code=503, detail="authentication unavailable") from exc
+    if principal is None or not ctx.matches_current_principal(principal.role, principal.status):
+        # The signed tenant may have been deleted: audit with no FK actor, never the token value.
+        await _audit(None, "principal_inactive", path)
+        raise HTTPException(status_code=401, detail="invalid token")
+    return ctx
+
 
 async def _audit(actor: TenantContext | None, event: str, path: str, **detail) -> None:
-    factory = get_session_factory()
-    async with factory() as session:
-        await record_security_event(session, actor=actor, event=event, target="", path=path, detail=detail)
-        await session.commit()
+    try:
+        factory = get_session_factory()
+        async with factory() as session:
+            await record_security_event(session, actor=actor, event=event, target="", path=path, detail=detail)
+            await session.commit()
+    except (SQLAlchemyError, OSError) as exc:
+        raise HTTPException(status_code=503, detail="authentication unavailable") from exc
 
 
 class TenantContextMiddleware(BaseHTTPMiddleware):
