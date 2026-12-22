@@ -15,7 +15,7 @@ from kbmesh.api.deps import get_ctx, get_db
 from kbmesh.core.errors import IllegalTransition
 from kbmesh.core.tenancy import TenantContext
 from kbmesh.db.models import Document, ParseStage
-from kbmesh.db.repositories import DocumentRepo
+from kbmesh.db.repositories import DocumentRepo, KBRepo
 from kbmesh.ingest import tasks as ingest_tasks
 from kbmesh.storage import s3 as storage
 
@@ -49,6 +49,8 @@ async def upload_document(
 ) -> dict[str, object]:
     """上传即入库(FR-101):sha256 由服务端对字节流现算,对象键按 `artifact_key` 落位。"""
     await DocumentRepo(ctx, db).require_write(f"kb:{kb_id}")
+    # Authorize the target before any object storage operation.
+    await KBRepo(ctx, db).assert_readable(kb_id)
     limit = max(1, int(request.app.state.graph_deps.settings.max_document_bytes))
     declared = request.headers.get("content-length")
     if declared:

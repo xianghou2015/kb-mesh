@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kbmesh.core.errors import IllegalTransition, PermissionDenied
-from kbmesh.core.tenancy import TenantContext
+from kbmesh.core.tenancy import ROLE_PLATFORM_ADMIN, TenantContext
 from kbmesh.db.models import (
     FINAL_STATUSES,
     STAGE_ORDER,
@@ -792,10 +792,13 @@ async def list_security_events(
 
 class UserRepo(_Scoped):
     async def list(self) -> list[AppUser]:
+        if not self.ctx.can_manage_users():
+            await self.deny("role_denied", "user:list")
         return list((await self.session.execute(self.tenant_only(AppUser))).scalars())
 
     async def create(self, username: str, password_hash: str, role: str) -> AppUser:
-        await self.require_write(f"user:{username}")
+        if not self.ctx.can_manage_user_role(role):
+            await self.deny("role_denied", f"user:{username}", "/api/admin/users")
         row = AppUser(
             tenant_id=self.ctx.tenant_id, username=username, password_hash=password_hash, role=role
         )
@@ -804,32 +807,38 @@ class UserRepo(_Scoped):
         return row
 
     async def delete(self, user_id: str) -> None:
-        await self.require_write(f"user:{user_id}")
+        if not self.ctx.can_manage_users():
+            await self.deny("role_denied", f"user:{user_id}", "/api/admin/users")
         stmt = self.tenant_only(AppUser).where(AppUser.id == user_id)
         row = (await self.session.execute(stmt)).scalar_one_or_none()
         if row is None:
-            await self.deny("kb_scope_denied", f"user:{user_id}")
+            await self.deny("kb_scope_denied", f"user:{user_id}", "/api/admin/users")
+        if not self.ctx.can_manage_user_role(row.role):
+            await self.deny("role_denied", f"user:{user_id}", "/api/admin/users")
         await self.session.delete(row)
         await self.session.flush()
 
 
-class TenantAdminRepo:
+class TenantAdminRepo(_Scoped):
     """跨租户管理,仅 platform_admin 可用。ctx 仍必传:审计留痕需要身份。"""
 
-    def __init__(self, ctx: TenantContext, session: AsyncSession) -> None:
-        self.ctx = ctx
-        self.session = session
+    async def require_platform_admin(self, target: str) -> None:
+        if not self.ctx.has_role(ROLE_PLATFORM_ADMIN):
+            await self.deny("role_denied", target, "/api/admin/tenants")
 
     async def list_tenants(self) -> list[Tenant]:
+        await self.require_platform_admin("tenant:list")
         return list((await self.session.execute(select(Tenant).order_by(Tenant.created_at))).scalars())
 
     async def create_tenant(self, name: str) -> Tenant:
+        await self.require_platform_admin("tenant:create")
         row = Tenant(name=name)
         self.session.add(row)
         await self.session.flush()
         return row
 
     async def delete_tenant(self, target_id: str) -> None:
+        await self.require_platform_admin(f"tenant:{target_id}")
         row = (await self.session.execute(select(Tenant).where(Tenant.id == target_id))).scalar_one_or_none()
         if row is None:
             raise IllegalTransition(f"租户不存在: {target_id}")

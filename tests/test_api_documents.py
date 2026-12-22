@@ -198,7 +198,16 @@ async def test_upload_to_kb_outside_scope_is_403(rig):
     files = {"file": ("设计册.md", b"x", "text/markdown")}
     resp = await rig.client.post(f"/api/kbs/{KB_A}/documents", files=files, headers=bearer(scoped))
     assert resp.status_code == 403  # kb_scope 不含 KB_A,上传入口直接挡下
-    assert rig.submissions == []
+    assert rig.puts == [] and rig.submissions == []
+
+
+async def test_upload_to_foreign_kb_has_no_storage_side_effect(rig):
+    files = {"file": ("synthetic.md", b"x", "text/markdown")}
+    resp = await rig.client.post(
+        f"/api/kbs/{KB_A}/documents", files=files, headers=bearer(CTX_B)
+    )
+    assert resp.status_code == 403
+    assert rig.puts == [] and rig.submissions == []
 
 
 async def test_document_listing_is_scoped(rig):

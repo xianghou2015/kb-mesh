@@ -15,3 +15,5 @@ jobs:
           persist-credentials: false
       - name: Run credential-free CLI contract
         run: python3 -m unittest discover -s tests -p 'test_demo_eval.py' -v
+      - name: Check credential-free user role policy
+        run: python3 -m unittest discover -s tests -p 'test_role_policy.py' -v

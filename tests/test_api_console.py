@@ -15,7 +15,7 @@ from conftest import database_url, purge_tenant_data
 from kbmesh.agents.nodes import GraphDeps
 from kbmesh.api.app import create_app
 from kbmesh.core.config import clear_settings_cache
-from kbmesh.core.tenancy import ROLE_READER, ROLE_TENANT_ADMIN, TenantContext
+from kbmesh.core.tenancy import ROLE_PLATFORM_ADMIN, ROLE_READER, ROLE_TENANT_ADMIN, TenantContext
 from kbmesh.db.base import make_engine, set_engine
 from kbmesh.db.models import (
     AppUser,
@@ -622,3 +622,53 @@ async def test_unauthenticated_request_is_401(rig):
     assert resp.status_code == 401
     resp = await rig.client.get("/api/threads", headers=bearer(CTX_READ))
     assert resp.status_code == 200  # 对照:带令牌就能进
+
+
+async def test_user_admin_role_boundaries(rig):
+    platform = TenantContext(TENANT_A, "usr-api-p", (ROLE_PLATFORM_ADMIN,))
+    # A tenant administrator may provision a reader in its own tenant only.
+    reader = await rig.client.post(
+        "/api/admin/users",
+        json={"username": "new-reader", "password": "fixture-only", "role": ROLE_READER},
+        headers=bearer(CTX_INDEX),
+    )
+    assert reader.status_code == 201, reader.text
+    denied = await rig.client.post(
+        "/api/admin/users",
+        json={"username": "denied-admin", "password": "fixture-only", "role": ROLE_PLATFORM_ADMIN},
+        headers=bearer(CTX_INDEX),
+    )
+    assert denied.status_code == 403
+    allowed = await rig.client.post(
+        "/api/admin/users",
+        json={"username": "new-platform", "password": "fixture-only", "role": ROLE_PLATFORM_ADMIN},
+        headers=bearer(platform),
+    )
+    assert allowed.status_code == 201, allowed.text
+    user_id = allowed.json()["id"]
+    forbidden_delete = await rig.client.delete(
+        f"/api/admin/users/{user_id}", headers=bearer(CTX_INDEX)
+    )
+    assert forbidden_delete.status_code == 403
+    foreign_delete = await rig.client.delete(
+        f"/api/admin/users/{reader.json()['id']}", headers=bearer(CTX_B)
+    )
+    assert foreign_delete.status_code == 403
+    async with rig.factory() as session:
+        rows = list((await session.execute(sa.select(AppUser))).scalars())
+        names = {row.username for row in rows if row.tenant_id == TENANT_A}
+        assert "new-reader" in names and "new-platform" in names
+        assert "denied-admin" not in names
+        audit_events = (
+            await session.execute(
+                sa.select(SecurityEvent).where(
+                    SecurityEvent.tenant_id == TENANT_A,
+                    SecurityEvent.event == "role_denied",
+                )
+            )
+        ).scalars().all()
+        assert len(audit_events) >= 2
+    deleted = await rig.client.delete(
+        f"/api/admin/users/{user_id}", headers=bearer(platform)
+    )
+    assert deleted.status_code == 204
