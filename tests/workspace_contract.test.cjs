@@ -1,7 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {routes, request, parseFrame, readEvents, resumeBody} =
+const {routes, request, parseFrame, readEvents, resumeBody, safeDegradedReasons} =
   require("../src/kbmesh/api/workspace/app.js");
 
 test("login matches LoginIn, never sends tenant ID with later authenticated requests", async () => {
@@ -85,4 +85,17 @@ test("rejects unsafe targets, generic errors and malformed/incomplete SSE", asyn
     /未返回事件流/);
   const response=new Response('event: done\ndata: {"answer":"partial"}');
   await assert.rejects(readEvents(response,()=>{}),/未完整接收/);
+});
+
+test("degraded events and final reasons map to safe user-facing messages",()=>{
+  const frame=parseFrame('event: degraded\ndata: {"degraded":["dense 路降级:private-host credential-SECRET","精排跳过:inner-detail"]}');
+  assert.deepEqual(safeDegradedReasons(frame.data.degraded),[
+    "语义向量检索暂不可用","融合精排暂不可用"
+  ]);
+  const done=parseFrame('event: done\ndata: {"final_status":"answered","degraded":["unexpected:private-host","图谱路降级:secret","graph 路降级:secret"]}');
+  const result=safeDegradedReasons(done.data.degraded);
+  assert.deepEqual(result,["部分问答能力暂不可用","图谱检索暂不可用"]);
+  assert(!result.join().includes("secret"));
+  assert(!result.join().includes("private-host"));
+  assert.deepEqual(safeDegradedReasons(null),[]);
 });
