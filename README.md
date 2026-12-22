@@ -46,12 +46,12 @@ python scripts/demo_eval.py --regression  # 注入回归，预期 gate: fail，�
 ## 快速开始
 
 ```bash
-# 1) 依赖(直连 PyPI 会被掐断,走阿里云镜像)
-UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ UV_HTTP_TIMEOUT=120 \
-  uv pip install -p .venv/bin/python -e ".[dev]"
+# 1) 创建虚拟环境并按已检入锁文件安装（需 uv 和可访问锁文件的包源）
+uv sync --locked --extra dev
 
-# 2) 本机 Milvus/Neo4j(只绑 127.0.0.1)
-docker compose -f deploy/docker-compose.yml up -d
+# 2) 先按 docs/RELEASE_READINESS.md 配置独立测试环境的 .env 与 deploy/.env
+# 本机 Milvus/Neo4j(只绑 127.0.0.1)
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 # 3) 建库/迁移/集合/约束(顺序即上线顺序)
 .venv/bin/python scripts/bootstrap_stacks.py
@@ -62,10 +62,13 @@ docker compose -f deploy/docker-compose.yml up -d
 # 5) Lint
 .venv/bin/ruff check src tests scripts
 
-# 6) 种子数据(演示租户 + 管理员)
-.venv/bin/python scripts/seed_demo.py
+# 6) 仅独立开发数据库：可选演示租户及固定示例账号（生产、共享环境禁止）
+.venv/bin/python scripts/seed_demo.py --confirm-development
 
-# 7) 后端
+# 7) 在独立终端启动 worker（默认队列；自定义时确保 worker 与 API 一致）
+.venv/bin/celery -A kbmesh.core.celery_app:celery_app worker -Q kbmesh.ingest -l info
+
+# 8) 后端
 .venv/bin/uvicorn kbmesh.api.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
@@ -73,7 +76,8 @@ PG / Redis / 业务 MinIO 由部署环境提供,地址与凭据通过 `.env` 注
 
 ## 能力探针
 
-改 schema 或怀疑引擎行为时先跑:
+以下探针只能在专用、可丢弃测试环境运行；部分会建/删除数据，模型探针会联网计费。
+不要指向现有生产集合或使用真实数据。改 schema 或怀疑引擎行为时再跑:
 
 ```bash
 .venv/bin/python scripts/verify_milvus.py
